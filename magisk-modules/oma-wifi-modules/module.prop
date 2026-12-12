@@ -1,0 +1,6 @@
+id=oma-wifi-modules
+name=OmaSweet Wi-Fi & NetHunter Modules
+version=v1.0
+versionCode=1
+author=OmarchySweet
+description=External USB Wi-Fi monitor/injection kernel modules (.ko) + wifi-fix helper for sweet

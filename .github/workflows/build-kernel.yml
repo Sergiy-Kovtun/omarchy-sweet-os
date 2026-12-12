@@ -1,0 +1,150 @@
+name: Build OmaSweet Kernel (Android 17 + NetHunter)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: 'Kernel source Git repository'
+        required: true
+        default: 'https://github.com/tbyool/android_kernel_xiaomi_sm6150.git'
+      kernel_branch:
+        description: 'Kernel branch'
+        required: true
+        default: '17.0'
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache cpio curl flex git \
+            kmod libelf-dev libssl-dev lld python3 python-is-python3 \
+            unzip wget zip xz-utils zstd
+
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel-src
+
+      - name: Clone Clang toolchain (Proton Clang)
+        run: |
+          git clone --depth=1 https://github.com/kdrag0n/proton-clang.git toolchain
+
+      - name: Clone AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+
+      - name: Apply NetHunter & Open-OS kernel config fragment
+        run: |
+          cd kernel-src
+          mkdir -p arch/arm64/configs/vendor
+          cp ../kernel/nethunter.fragment arch/arm64/configs/vendor/nethunter.config
+
+      - name: Configure and compile kernel + modules
+        run: |
+          cd kernel-src
+          TC="$(pwd)/../toolchain"
+          export ARCH=arm64
+          export SUBARCH=arm64
+
+          MAKE_ARGS=(
+            "O=out"
+            "ARCH=arm64"
+            "CC=$TC/bin/clang"
+            "LD=$TC/bin/ld.lld"
+            "AR=$TC/bin/llvm-ar"
+            "NM=$TC/bin/llvm-nm"
+            "OBJCOPY=$TC/bin/llvm-objcopy"
+            "OBJDUMP=$TC/bin/llvm-objdump"
+            "STRIP=$TC/bin/llvm-strip"
+            "CROSS_COMPILE=$TC/bin/aarch64-linux-gnu-"
+            "CROSS_COMPILE_ARM32=$TC/bin/arm-linux-gnueabi-"
+            "CROSS_COMPILE_COMPAT=$TC/bin/arm-linux-gnueabi-"
+            "HOSTCC=gcc"
+            "HOSTCXX=g++"
+            "HOSTLD=ld"
+          )
+
+          if [ -f arch/arm64/configs/vendor/sdmsteppe-perf_defconfig ] && [ -f arch/arm64/configs/vendor/sweet.config ]; then
+            make "${MAKE_ARGS[@]}" vendor/sdmsteppe-perf_defconfig vendor/sweet.config vendor/nethunter.config
+          elif [ -f arch/arm64/configs/sweet_defconfig ]; then
+            make "${MAKE_ARGS[@]}" sweet_defconfig
+            ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/nethunter.config
+            make "${MAKE_ARGS[@]}" olddefconfig
+          elif [ -f arch/arm64/configs/vendor/sweet_defconfig ]; then
+            make "${MAKE_ARGS[@]}" vendor/sweet_defconfig
+            ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/nethunter.config
+            make "${MAKE_ARGS[@]}" olddefconfig
+          else
+            echo "ERROR: Could not find sweet defconfig!"
+            ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ || true
+            exit 1
+          fi
+
+          make -j"$(nproc)" "${MAKE_ARGS[@]}"
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" INSTALL_MOD_PATH=../modules-out modules_install
+
+      - name: Package AnyKernel3 flashable ZIP
+        run: |
+          mkdir -p dist
+          cp kernel-src/out/arch/arm64/boot/Image.gz-dtb AnyKernel3/ 2>/dev/null || \
+          cp kernel-src/out/arch/arm64/boot/Image.gz AnyKernel3/ 2>/dev/null || \
+          cp kernel-src/out/arch/arm64/boot/Image AnyKernel3/
+
+          if [ -f kernel-src/out/arch/arm64/boot/dtbo.img ]; then
+            cp kernel-src/out/arch/arm64/boot/dtbo.img AnyKernel3/
+          fi
+
+          cat > AnyKernel3/anykernel.sh << 'EOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          properties() { '
+          kernel.string=OmaSweet Kernel (Android 17 + NetHunter)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=sweet
+          device.name2=sweetin
+          supported.versions=14-17
+          '; }
+
+          BLOCK=/dev/block/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+          dump_boot;
+          write_boot;
+          EOF
+
+          cd AnyKernel3
+          rm -rf .git README.md
+          zip -r9 ../dist/OmaSweet-Kernel-sweet-A17.zip *
+
+      - name: Package Wi-Fi & NetHunter Kernel Modules (Magisk/KSU Module)
+        run: |
+          mkdir -p mod-build/system/lib/modules
+          find modules-out -name '*.ko' -exec cp {} mod-build/system/lib/modules/ \;
+          cp -r magisk-modules/oma-wifi-modules/* mod-build/
+          cd mod-build
+          zip -r9 ../dist/OmaSweet-WiFi-Modules.zip *
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OmaSweet-Kernel-Build
+          path: dist/*.zip

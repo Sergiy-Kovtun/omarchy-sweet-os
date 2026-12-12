@@ -54,15 +54,16 @@ jobs:
             HOSTCC=gcc HOSTCXX=g++ HOSTLD=ld KCFLAGS=-Wno-error)
           declare -p MAKE_ARGS | sed 's/^declare -a //' > ../make_args.sh
 
-          C=arch/arm64/configs/vendor
-          if [ -f $C/sdmsteppe-perf_defconfig ] && [ -f $C/sweet.config ]; then
-            make "${MAKE_ARGS[@]}" vendor/sdmsteppe-perf_defconfig
-            ./scripts/kconfig/merge_config.sh -m -O out out/.config $C/sweet.config
-          elif [ -f $C/sweet_defconfig ]; then
+          if [ -f arch/arm64/configs/sweet_defconfig ]; then
+            echo "DEFCONFIG: sweet_defconfig"
+            make "${MAKE_ARGS[@]}" sweet_defconfig
+          elif [ -f arch/arm64/configs/vendor/sweet_defconfig ]; then
+            echo "DEFCONFIG: vendor/sweet_defconfig"
             make "${MAKE_ARGS[@]}" vendor/sweet_defconfig
           else
-            echo "ERROR: sweet defconfig не знайдено"; ls -la arch/arm64/configs/ $C/ || true; exit 1
+            echo "ERROR: sweet_defconfig не знайдено"; ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ || true; exit 1
           fi
+          git log -1 --format="KERNEL COMMIT: %h %ad %s" --date=short
 
           if [ "$PROFILE" = "nethunter" ]; then
             ./scripts/kconfig/merge_config.sh -m -O out out/.config "$GITHUB_WORKSPACE/kernel/nethunter.fragment"

@@ -1,5 +1,8 @@
 name: Build OmaSweet Kernel
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
@@ -35,7 +38,9 @@ jobs:
           curl -fsSLO https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman
           chmod +x antman
           ./antman -S
-          ./bin/clang --version | head -1
+          ./bin/clang --version | tee "$GITHUB_WORKSPACE/toolchain.txt" | head -1
+          sha256sum antman >> "$GITHUB_WORKSPACE/toolchain.txt"
+          sha256sum bin/clang >> "$GITHUB_WORKSPACE/toolchain.txt"
 
       - name: Clone kernel
         run: git clone --depth=1 -b "$KREF" https://github.com/tbyool/android_kernel_xiaomi_sm6150 kernel-src
@@ -67,7 +72,13 @@ jobs:
           else
             echo "ERROR: sweet_defconfig не знайдено"; ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ || true; exit 1
           fi
-          git log -1 --format="KERNEL COMMIT: %h %ad %s" --date=short
+          git log -1 --format="KERNEL COMMIT: %H %ad %s" --date=short
+          {
+            printf "kernel_repository=%s\n" "https://github.com/tbyool/android_kernel_xiaomi_sm6150"
+            printf "kernel_ref=%s\n" "$KREF"
+            printf "kernel_commit=%s\n" "$(git rev-parse HEAD)"
+            printf "profile=%s\n" "$PROFILE"
+          } > "$GITHUB_WORKSPACE/source-info.txt"
 
           if [ "$PROFILE" = "nethunter" ]; then
             ./scripts/kconfig/merge_config.sh -m -O out out/.config "$GITHUB_WORKSPACE/kernel/nethunter.fragment"
@@ -98,7 +109,7 @@ jobs:
           make -k -j"$(nproc)" "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           cp out/.config ../build-config.txt
           B=out/arch/arm64/boot
-          if [ ! -f $B/Image.gz-dtb ] && [ ! -f $B/Image.gz ]; then
+          if [ ! -s "$B/Image.gz-dtb" ] && [ ! -s "$B/Image.gz" ]; then
             echo "=== УНІКАЛЬНІ ПОМИЛКИ ==="
             grep -E "error:|\*\*\* No rule|undefined reference|multiple definition" ../build.log | sed -E 's/^[0-9T:.Z-]+ //' | sort -u | head -40
             exit 1
@@ -107,18 +118,29 @@ jobs:
             make "${MAKE_ARGS[@]}" modules_install INSTALL_MOD_PATH="$PWD/../mods" INSTALL_MOD_STRIP=1
           fi
 
-      - name: Package AnyKernel3
+      - name: Package and audit release ZIP
         run: |
-          set -e
+          set -euo pipefail
           B=kernel-src/out/arch/arm64/boot
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
+          AK3_COMMIT=$(git -C ak3 rev-parse HEAD)
           rm -rf ak3/.git ak3/ramdisk ak3/patch ak3/modules
-          if [ -f $B/Image.gz-dtb ]; then cp $B/Image.gz-dtb ak3/
+          if [ -s "$B/Image.gz-dtb" ]; then
+            cp "$B/Image.gz-dtb" ak3/
+          elif [ -s "$B/Image.gz" ]; then
+            mapfile -t DTBS < <(find kernel-src/out/arch/arm64/boot/dts -type f -name '*.dtb' | sort)
+            if [ "${#DTBS[@]}" -eq 0 ]; then
+              echo "ПОМИЛКА: Image.gz є, але DTB для пакування не знайдені" >&2
+              exit 1
+            fi
+            cat "$B/Image.gz" "${DTBS[@]}" > ak3/Image.gz-dtb
           else
-            cat $B/Image.gz $(find kernel-src/out/arch/arm64/boot/dts -name '*.dtb' | sort) > ak3/Image.gz-dtb
+            echo "ПОМИЛКА: образ ядра відсутній або порожній" >&2
+            exit 1
           fi
+          test -s ak3/Image.gz-dtb
           cat > ak3/anykernel.sh <<'AKEOF'
-          ### AnyKernel3 Ramdisk Mod Script
+          ### OmaSweet AnyKernel3 installer
           properties() { '
           kernel.string=OmaSweet Kernel
           do.devicecheck=1
@@ -141,9 +163,28 @@ jobs:
           AKEOF
           sed -i 's/^          //' ak3/anykernel.sh
           mkdir -p out
-          (cd ak3 && zip -qr9 "../out/OmaSweet-${PROFILE}-$(date +%Y%m%d).zip" .)
-          [ -d mods ] && (cd mods && tar czf ../out/modules-${PROFILE}.tar.gz .) || true
-          ls -la out
+          ZIP="out/OmaSweet-${PROFILE}-$(date -u +%Y%m%d).zip"
+          (cd ak3 && zip -qr9 "../$ZIP" .)
+          if [ -d mods ]; then
+            tar czf "out/modules-${PROFILE}.tar.gz" -C mods .
+          fi
+          {
+            cat source-info.txt
+            printf "anykernel_repository=%s\n" "https://github.com/osm0sis/AnyKernel3"
+            printf "anykernel_commit=%s\n" "$AK3_COMMIT"
+            printf "build_profile=%s\n" "$PROFILE"
+            printf "build_date_utc=%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            printf "workflow_commit=%s\n" "${GITHUB_SHA:-unknown}"
+            printf "workflow_run_id=%s\n" "${GITHUB_RUN_ID:-unknown}"
+          } > out/build-info.txt
+          [ ! -f toolchain.txt ] || cp toolchain.txt out/toolchain.txt
+          python3 tools/verify_kernel_release.py "$ZIP"
+          if [ -f "out/modules-${PROFILE}.tar.gz" ]; then
+            python3 tools/verify_kernel_release.py --modules "out/modules-${PROFILE}.tar.gz"
+          fi
+          (cd out && find . -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name 'build-info.txt' -o -name 'toolchain.txt' \) -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cat out/SHA256SUMS
+          ls -lah out
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -153,3 +194,8 @@ jobs:
             out/*
             build.log
             build-config.txt
+            source-info.txt
+            toolchain.txt
+            out/build-info.txt
+            out/toolchain.txt
+            out/SHA256SUMS

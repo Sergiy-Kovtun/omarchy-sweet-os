@@ -82,10 +82,14 @@ jobs:
           elif [ -f arch/arm64/configs/sweet_defconfig ]; then
             make "${MAKE_ARGS[@]}" sweet_defconfig
             ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/nethunter.config
+            ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
+            grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK" out/.config || true
             make "${MAKE_ARGS[@]}" olddefconfig
           elif [ -f arch/arm64/configs/vendor/sweet_defconfig ]; then
             make "${MAKE_ARGS[@]}" vendor/sweet_defconfig
             ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/nethunter.config
+            ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
+            grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK" out/.config || true
             make "${MAKE_ARGS[@]}" olddefconfig
           else
             echo "ERROR: Could not find sweet defconfig!"
@@ -99,6 +103,7 @@ jobs:
       - name: Package AnyKernel3 flashable ZIP
         run: |
           mkdir -p dist
+          ls -lh kernel-src/out/arch/arm64/boot/
           cp kernel-src/out/arch/arm64/boot/Image.gz-dtb AnyKernel3/ 2>/dev/null || \
           cp kernel-src/out/arch/arm64/boot/Image.gz AnyKernel3/ 2>/dev/null || \
           cp kernel-src/out/arch/arm64/boot/Image AnyKernel3/

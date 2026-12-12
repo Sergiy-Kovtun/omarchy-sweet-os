@@ -97,6 +97,9 @@ jobs:
             exit 1
           fi
 
+          ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
+          make "${MAKE_ARGS[@]}" olddefconfig
+          grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK" out/.config || true
           make -j"$(nproc)" "${MAKE_ARGS[@]}"
           make -j"$(nproc)" "${MAKE_ARGS[@]}" INSTALL_MOD_PATH=../modules-out modules_install
 

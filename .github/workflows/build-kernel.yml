@@ -29,6 +29,7 @@ jobs:
           sudo apt-get install -y \
             bc bison build-essential ccache cpio curl flex git \
             kmod libelf-dev libssl-dev lld python3 python-is-python3 \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi libarchive-tools \
             unzip wget zip xz-utils zstd
 
       - name: Checkout this repository
@@ -38,10 +39,14 @@ jobs:
         run: |
           git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel-src
 
-      - name: Clone Clang toolchain (Proton Clang)
+      - name: Install Clang toolchain (Neutron Clang)
         run: |
-          git clone --depth=1 https://github.com/kdrag0n/proton-clang.git toolchain
-
+          mkdir -p toolchain
+          cd toolchain
+          curl -fsSL "https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman" -o antman
+          chmod +x antman
+          ./antman -S
+          test -x bin/clang
       - name: Clone AnyKernel3
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
@@ -55,7 +60,9 @@ jobs:
       - name: Configure and compile kernel + modules
         run: |
           cd kernel-src
-          TC="$(pwd)/../toolchain"
+          TC="$(pwd)/../toolchain"          export PATH="$TC/bin:$PATH"
+          "$TC/bin/clang" --version
+
           export ARCH=arm64
           export SUBARCH=arm64
 
@@ -69,9 +76,9 @@ jobs:
             "OBJCOPY=$TC/bin/llvm-objcopy"
             "OBJDUMP=$TC/bin/llvm-objdump"
             "STRIP=$TC/bin/llvm-strip"
-            "CROSS_COMPILE=$TC/bin/aarch64-linux-gnu-"
-            "CROSS_COMPILE_ARM32=$TC/bin/arm-linux-gnueabi-"
-            "CROSS_COMPILE_COMPAT=$TC/bin/arm-linux-gnueabi-"
+            "CROSS_COMPILE=aarch64-linux-gnu-"
+            "CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+            "CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
             "HOSTCC=gcc"
             "HOSTCXX=g++"
             "HOSTLD=ld"

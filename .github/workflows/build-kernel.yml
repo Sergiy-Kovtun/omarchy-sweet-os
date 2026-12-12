@@ -121,6 +121,7 @@ jobs:
               print("Patched slab_flags_t in include/linux/types.h")
           PYEOF
 
+          python3 ../kernel/patch-cgroup.py
           make -j"$(nproc)" "${MAKE_ARGS[@]}"
           make -j"$(nproc)" "${MAKE_ARGS[@]}" INSTALL_MOD_PATH=../modules-out modules_install
 

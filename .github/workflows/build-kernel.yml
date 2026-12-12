@@ -93,6 +93,7 @@ jobs:
             ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/nethunter.config
             ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
             grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK" out/.config || true
+            python3 -c 'from pathlib import Path; import re; p = Path("include/linux/types.h"); s = p.read_text(); s = s if "slab_flags_t" in s else re.sub(r"(typedef\s+unsigned\s+(__bitwise(?:__)?)\s+gfp_t;)", r"\1\ntypedef unsigned int \2 slab_flags_t;", s, count=1); assert "slab_flags_t" in s; p.write_text(s); print("OK: slab_flags_t patched")'
             make "${MAKE_ARGS[@]}" olddefconfig
           elif [ -f arch/arm64/configs/vendor/sweet_defconfig ]; then
             make "${MAKE_ARGS[@]}" vendor/sweet_defconfig

@@ -29,7 +29,7 @@ jobs:
           sudo apt-get install -y \
             bc bison build-essential ccache cpio curl flex git \
             kmod libelf-dev libssl-dev lld python3 python-is-python3 \
-            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi libarchive-tools \
+            libarchive-tools binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi \
             unzip wget zip xz-utils zstd
 
       - name: Checkout this repository
@@ -47,6 +47,8 @@ jobs:
           chmod +x antman
           ./antman -S
           test -x bin/clang
+          test -x bin/llvm-ar
+
       - name: Clone AnyKernel3
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
@@ -62,11 +64,9 @@ jobs:
           cd kernel-src
           TC="$(pwd)/../toolchain"
           export PATH="$TC/bin:$PATH"
-          test -x "$TC/bin/llvm-ar"
-          "$TC/bin/clang" --version
-
           export ARCH=arm64
           export SUBARCH=arm64
+          "$TC/bin/clang" --version
 
           MAKE_ARGS=(
             "O=out"
@@ -91,16 +91,9 @@ jobs:
           elif [ -f arch/arm64/configs/sweet_defconfig ]; then
             make "${MAKE_ARGS[@]}" sweet_defconfig
             ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/nethunter.config
-            ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
-            grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK" out/.config || true
-            python3 -c 'from pathlib import Path; import re; p = Path("include/linux/types.h"); s = p.read_text(); s = s if "slab_flags_t" in s else re.sub(r"(typedef\s+unsigned\s+(__bitwise(?:__)?)\s+gfp_t;)", r"\1\ntypedef unsigned int \2 slab_flags_t;", s, count=1); assert "slab_flags_t" in s; p.write_text(s); print("OK: slab_flags_t patched")'
-            make "${MAKE_ARGS[@]}" olddefconfig
           elif [ -f arch/arm64/configs/vendor/sweet_defconfig ]; then
             make "${MAKE_ARGS[@]}" vendor/sweet_defconfig
             ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/nethunter.config
-            ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
-            grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK" out/.config || true
-            make "${MAKE_ARGS[@]}" olddefconfig
           else
             echo "ERROR: Could not find sweet defconfig!"
             ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ || true
@@ -109,14 +102,36 @@ jobs:
 
           ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
           make "${MAKE_ARGS[@]}" olddefconfig
-          grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK" out/.config || true
+          grep -E "LITTLE_CPU_MASK|BIG_CPU_MASK|CONFIG_ATH9K_HTC|CONFIG_MAC80211=" out/.config || true
+
+          python3 - << 'PYEOF'
+          from pathlib import Path
+          import re
+          p = Path("include/linux/types.h")
+          s = p.read_text()
+          if "slab_flags_t" not in s:
+              s, n = re.subn(
+                  r"(typedef\s+unsigned\s+(__bitwise(?:__)?)\s+gfp_t;)",
+                  r"\1\ntypedef unsigned int \2 slab_flags_t;",
+                  s,
+                  count=1,
+              )
+              assert n == 1, "gfp_t not found in include/linux/types.h"
+              p.write_text(s)
+              print("Patched slab_flags_t in include/linux/types.h")
+          PYEOF
+
           make -j"$(nproc)" "${MAKE_ARGS[@]}"
           make -j"$(nproc)" "${MAKE_ARGS[@]}" INSTALL_MOD_PATH=../modules-out modules_install
+
+          echo "=== BOOT ARTIFACTS ==="
+          ls -lh out/arch/arm64/boot/
+          echo "=== BUILT MODULES ==="
+          find ../modules-out -name '*.ko'
 
       - name: Package AnyKernel3 flashable ZIP
         run: |
           mkdir -p dist
-          ls -lh kernel-src/out/arch/arm64/boot/
           cp kernel-src/out/arch/arm64/boot/Image.gz-dtb AnyKernel3/ 2>/dev/null || \
           cp kernel-src/out/arch/arm64/boot/Image.gz AnyKernel3/ 2>/dev/null || \
           cp kernel-src/out/arch/arm64/boot/Image AnyKernel3/
@@ -125,7 +140,7 @@ jobs:
             cp kernel-src/out/arch/arm64/boot/dtbo.img AnyKernel3/
           fi
 
-          cat > AnyKernel3/anykernel.sh << 'EOF'
+          cat > AnyKernel3/anykernel.sh << 'AK3EOF'
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
           kernel.string=OmaSweet Kernel (Android 17 + NetHunter)
@@ -147,7 +162,7 @@ jobs:
           . tools/ak3-core.sh;
           dump_boot;
           write_boot;
-          EOF
+          AK3EOF
 
           cd AnyKernel3
           rm -rf .git README.md

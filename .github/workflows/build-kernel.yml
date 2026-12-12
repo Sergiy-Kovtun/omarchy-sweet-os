@@ -60,7 +60,9 @@ jobs:
       - name: Configure and compile kernel + modules
         run: |
           cd kernel-src
-          TC="$(pwd)/../toolchain"          export PATH="$TC/bin:$PATH"
+          TC="$(pwd)/../toolchain"
+          export PATH="$TC/bin:$PATH"
+          test -x "$TC/bin/llvm-ar"
           "$TC/bin/clang" --version
 
           export ARCH=arm64

@@ -76,7 +76,7 @@ jobs:
           ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
           make "${MAKE_ARGS[@]}" olddefconfig
           echo "=== Ключові опції ==="
-          grep -E "^CONFIG_(MEMCG|CGROUPS|NAMESPACES|SLAB_ACCOUNT|CPUSET_ASSIST|MODULES|KPROBES)=" out/.config || true
+          grep -E "^(# )?CONFIG_(MEMCG|CGROUPS|NAMESPACES|SLAB_ACCOUNT|CPUSET_ASSIST|MODULES|KPROBES|CFG80211|MAC80211|ATH9K_HTC|CARL9170|RT2800USB|RTL8187|RTL8192CU|USB_SERIAL_CP210X|USB_CONFIGFS_F_HID)[= ]" out/.config || true
 
       - name: Compile
         run: |

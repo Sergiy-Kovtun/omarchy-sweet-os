@@ -3,8 +3,6 @@
 # Target: Redmi Note 10 Pro (sweet / sm6150)
 # ==========================================
 
-# --- Loadable Kernel Modules (LKM) ---
-# Allows compiling & insmod'ing new drivers directly from Arch Linux
 
 # --- Containers, Namespaces & OverlayFS (Arch chroot) ---
 CONFIG_NAMESPACES=y
@@ -27,7 +25,7 @@ CONFIG_IKCONFIG_PROC=y
 CONFIG_KALLSYMS_ALL=y
 
 # --- mac80211 & External USB OTG Wi-Fi Adapters (Monitor + Injection) ---
-# Built as modules (=m) to avoid symbol clash (htc_stop) with qca-wifi-host-cmn
+# Built in (=y). ATH9K_HTC is off: its htc_* symbols clash with qca-wifi-host-cmn
 CONFIG_MAC80211=y
 CONFIG_MAC80211_MESH=y
 CONFIG_CFG80211_WEXT=y

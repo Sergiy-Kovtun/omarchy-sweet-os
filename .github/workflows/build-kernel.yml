@@ -75,6 +75,13 @@ jobs:
 
           ./scripts/config --file out/.config --set-val LITTLE_CPU_MASK 63 --set-val BIG_CPU_MASK 192
           make "${MAKE_ARGS[@]}" olddefconfig
+          if [ "$PROFILE" = "nethunter" ]; then
+            for o in CONFIG_USER_NS=y CONFIG_SYSVIPC=y CONFIG_OVERLAY_FS=y CONFIG_MAC80211=y CONFIG_CARL9170=y CONFIG_RT2800USB=y CONFIG_RTL8187=y CONFIG_RTL8192CU=y CONFIG_USB_SERIAL_CP210X=y CONFIG_USB_CONFIGFS_F_HID=y; do
+              grep -qx "$o" out/.config || { echo "ПОМИЛКА: $o не потрапила у .config"; MISSING=1; }
+            done
+            [ -z "${MISSING:-}" ] || exit 1
+            echo "ПЕРЕВІРКА ОПЦІЙ: усі потрібні опції на місці"
+          fi
           echo "=== Ключові опції ==="
           grep -E "^(# )?CONFIG_(MEMCG|CGROUPS|NAMESPACES|SLAB_ACCOUNT|CPUSET_ASSIST|MODULES|KPROBES|CFG80211|MAC80211|ATH9K_HTC|CARL9170|RT2800USB|RTL8187|RTL8192CU|USB_SERIAL_CP210X|USB_CONFIGFS_F_HID)[= ]" out/.config || true
 

@@ -40,6 +40,10 @@ jobs:
       - name: Clone kernel
         run: git clone --depth=1 -b "$KREF" https://github.com/tbyool/android_kernel_xiaomi_sm6150 kernel-src
 
+      - name: Fix embedded kernel config
+        run: |
+          python3 -c 'from pathlib import Path; p = Path("kernel-src/kernel/Makefile"); s = p.read_text(); a = "$(obj)/config_data.gz: arch/arm64/configs/stock_defconfig FORCE"; b = "$(obj)/config_data.gz: $(KCONFIG_CONFIG) FORCE"; assert s.count(a) == 1, "Unexpected kernel Makefile"; p.write_text(s.replace(a, b, 1))'
+
       - name: Configure
         run: |
           set -eo pipefail
@@ -90,9 +94,9 @@ jobs:
           cd kernel-src
           export PATH="$HOME/tc/bin:$PATH"
           eval "declare -a $(cat ../make_args.sh)"
-          set +e
+          set -eo pipefail
           make -k -j"$(nproc)" "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
-          set -e
+          cp out/.config ../build-config.txt
           B=out/arch/arm64/boot
           if [ ! -f $B/Image.gz-dtb ] && [ ! -f $B/Image.gz ]; then
             echo "=== УНІКАЛЬНІ ПОМИЛКИ ==="
@@ -148,3 +152,4 @@ jobs:
           path: |
             out/*
             build.log
+            build-config.txt
